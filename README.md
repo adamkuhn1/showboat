@@ -49,7 +49,11 @@ game state
   ball in hand, win/loss).
 - `src/ai/`: candidate generation, the ranker, and shot classification. A
   shot only counts as a bank if the simulation shows it really hit a rail,
-  not because the generator meant it to.
+  not because the generator meant it to. The AI's whole turn runs in a Web
+  Worker, so the table keeps animating while it thinks.
+- `training/`: dataset generation, the MLP and its training loop (written in
+  TypeScript, no ML framework), the held-out gate, self-play and bootstrap
+  confidence intervals.
 - `src/render/`: canvas drawing. Playback replays the recorded simulation
   frames; nothing is re-simulated for the animation.
 
@@ -80,13 +84,13 @@ game state
 
 ## Results
 
-These numbers come from the dataset as it was generated, before the physics
-fixes on this branch (stun, draw and follow, slide-to-roll timing, rail
+These numbers come from the dataset as it was generated, before the October
+2026 physics fixes (stun, draw and follow, slide-to-roll timing, rail
 english). The AI's shots have no spin, so the generated candidates changed
 less than you'd think, but the ranker hasn't been retrained on the new engine
 yet. The self-play results further down were re-run after the fixes.
 
-The ranker is a 13→20→12→1 MLP (~545 parameters), trained on 9,390 labeled
+The ranker is a 13→20→12→1 MLP (545 parameters), trained on 9,390 labeled
 shot candidates sampled from 260 table positions (208 positions/7,555 rows
 train, 26/927 validation, 26/908 held out and never touched until final
 evaluation):
@@ -101,6 +105,9 @@ Neural beats classical on all three gate metrics. It only ships as the
 default if it does, and `weights.json` records the pass/fail itself so
 the app's default can't drift from what evaluation found. Self-play results
 are under Evaluation below.
+
+The ranker is chosen at runtime from that record: `makeRanker` in
+`src/ai/ranker.ts` reads `gatePassed` from the shipped weights.
 
 ## Evaluation
 
@@ -146,8 +153,9 @@ identical, seed 42):
 - 300 games, before the fixes: neural won 171/300 (57%, Wilson 95% 51–63%),
   about 22 minutes on a laptop. Not re-run yet.
 
-Reproduce with `npm run train:selfplay` (`GAMES=300` for the long run) and
-then `npm run train:bootstrap`; everything lands in `training/ci.json`.
+Reproduce with `GAMES=30 npm run train:selfplay` (`GAMES=300` for the long
+run; the default is 20), which writes `training/selfplay-<GAMES>.json`, then
+`npm run train:bootstrap`, which folds everything into `training/ci.json`.
 
 ## Run locally
 
@@ -161,8 +169,11 @@ npm run typecheck
 
 Training scripts (`npm run train:generate|fit|evaluate|selfplay`) regenerate
 the dataset and model from scratch; the shipped `src/ai/weights.json` is
-already trained. `npm run train:bootstrap` recomputes the confidence
-intervals below into `training/ci.json` without touching the weights. Force
+already trained. The dataset itself isn't committed, so `train:evaluate` and
+`train:bootstrap` need `npm run train:generate` first. A regenerated dataset
+is labelled with the current physics, so it won't reproduce the published
+held-out numbers exactly (see Results). `npm run train:bootstrap` recomputes
+the confidence intervals under Evaluation without touching the weights. Force
 the classical ranker with `?ranker=classical`.
 
 `?embed=1` is the portfolio-iframe mode: no title, the host's palette, the
