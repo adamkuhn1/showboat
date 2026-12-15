@@ -7,8 +7,9 @@
 *A real AI turn, recorded in the game. Dashed lines are shots it is still
 checking; the solid line is the route it settled on, and that exact
 simulation is what plays. The 10 banks off the far rail into the side
-pocket.* There's no hosted demo yet; it runs locally with two commands
-(see [Run locally](#run-locally)).
+pocket.* **[Play it in the browser](https://showboat-zeta.vercel.app)** (best on
+a desktop; an AI turn takes about 12 s on an M2 laptop), or run it locally with
+two commands (see [Run locally](#run-locally)).
 
 I wanted a pool opponent that plays like the show-off at the bar: it would
 rather bank a ball than shoot it straight, but only when the bank actually
