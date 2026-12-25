@@ -23,10 +23,12 @@ import { featuresOf } from "./features";
 import { type Ranker } from "./ranker";
 import { classifyShot, isTrickShot, type MeasuredShot } from "./classify";
 import { rolloutSuccess, shotSucceeded } from "./rollout";
+import { refineAim } from "./aim";
 
 // The AI turn. One straight pipeline, one published result:
 //
 //   state -> generate candidates -> rank (neural or classical prior)
+//         -> correct the top K's aim by simulation (aim.ts)
 //         -> physics-verify the top K -> select a legal shot (selectShot:
 //            robustness-gated, trick shots preferred only above the bar)
 //         -> or, if nothing pots, a simulated legal safety (chooseSafety)
@@ -196,6 +198,10 @@ export const aiTakeTurn = async (
   for (let i = 0; i < top.length; i++) {
     if (cancelled()) return null;
     const ec = top[i];
+    // Correct the geometric aim for throw and cushion rebound (aim.ts), so
+    // verification, the jitter test and the shot played all use the aim
+    // that actually works in the engine.
+    ec.cand = { ...ec.cand, action: refineAim(state, table, ec.cand) };
     ec.report = takeShot(state, table, ec.cand.action, { recordFrames: true });
     ec.measured = classifyShot(ec.report.sim, ec.cand.targetBall);
     ec.success = shotSucceeded(ec.report, ec.cand.targetBall);
