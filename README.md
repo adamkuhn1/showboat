@@ -21,9 +21,12 @@ the panel beside the table shows its thinking while it does that.
   rules: scratch and your opponent gets ball in hand behind the head string;
   any other foul just hands over the table where the cue ball stopped.
 - On its turn the AI lists candidate shots (straight, bank, kick, combo),
-  scores them with a small trained ranker, simulates the ten best, and plays
-  one that actually goes in legally. It only takes a trick shot if it also
-  drops in at least 2 of 3 re-runs with a slightly shaky stroke.
+  scores them with a small trained ranker, drops any whose path is blocked,
+  and simulates the best few of each kind. Each one's aim is corrected in
+  the engine first, the way a player adjusts for throw and the cushion. It
+  plays one that actually goes in legally, preferring the showiest (combos
+  and kicks, then multi-rail banks, then banks), but only if it also drops
+  in at least 2 of 3 re-runs with a slightly shaky stroke.
 - The ranker is a tiny neural net. A hand-written scoring function is the
   fallback, and you can force it with `?ranker=classical` to compare.
 - The thinking panel is built from the same data the AI decided with. It
@@ -35,8 +38,10 @@ the panel beside the table shows its thinking while it does that.
 game state
   → generate candidates    pure geometry: direct / bank / kick / combo
   → rank                   neural MLP (or classical fallback) scores each
-  → verify top 10          full physics simulation, jittered rollouts
-  → select                 legal; trick-preferred only if robust (≥ 2/3 under jitter)
+  → screen + pick          drop blocked paths; best 4 banks, 3 kicks, 3 combos, 3 direct
+  → correct aim            secant search on the miss distance, in the engine
+  → verify                 full physics simulation, jittered rollouts
+  → select                 legal; showiest robust shot (≥ 2/3 under jitter)
   → or play safe           simulated roll-ups, illegal first contacts rejected
   → play + overlay         recorded frames drive playback and the panel
 ```
@@ -69,9 +74,15 @@ game state
   is animated: the ball rolls out from the head rail to its spot.
 - **The trick-shot habit has limits.** `DIRECT_ORDER_DISCOUNT` in
   `src/ai/agent.ts` halves the ranking score of straight shots, which
-  decides what gets simulated. Then `selectShot` only prefers a trick shot
-  among shots that pass the `ROBUST_FRACTION` bar (2 of 3 jittered re-runs).
-  Below that it just takes the most reliable shot.
+  and `VERIFY_QUOTA` guarantees banks, kicks and combos each get simulated.
+  Then `selectShot` prefers the showiest shot (`flair`) only among shots
+  that pass the `ROBUST_FRACTION` bar (2 of 3 jittered re-runs). Below that
+  it just takes the most reliable shot.
+- **Aim is corrected in the engine.** Ghost-ball and mirror aiming ignore
+  throw (about 3.4° on a 30° cut) and the cushion's rebound, so most
+  geometric banks missed. `refineAim` in `src/ai/aim.ts` simulates the shot,
+  measures which side of the pocket the target passed on its planned path,
+  and adjusts the angle a few times.
 - **Safeties are simulated too.** When nothing goes, `chooseSafety` tries
   soft roll-ups to each legal ball and throws out any that foul.
 - **The held-out split is by table position, not by row.** Every candidate

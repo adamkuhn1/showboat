@@ -145,9 +145,11 @@ const spearmanOf = (g: PosGroup, scores: number[]): number | null => {
 const spN = groups.map((g) => spearmanOf(g, g.neural));
 const spC = groups.map((g) => spearmanOf(g, g.classical));
 
-// Top-10 recall: does at least one "truly potting" candidate land in the
-// first VERIFY_TOP_K the agent would verify? The order is the agent's real
-// verification order (ranker prior, direct shots × DIRECT_ORDER_DISCOUNT).
+// Top-K recall: does at least one "truly potting" candidate land in the
+// ranker's first VERIFY_TOP_K (ranker prior, direct shots ×
+// DIRECT_ORDER_DISCOUNT)? This measures the ranker's ordering alone; the
+// agent itself also screens blocked paths and fills per-kind quotas
+// (verificationPool), which this doesn't model.
 // "Truly potting" = label > 0.5 (pots in most of its 6 jittered rollouts,
 // the same positive class as AUC); label > 0 (pots at least once) is
 // reported too. Denominator: positions that have at least one such
