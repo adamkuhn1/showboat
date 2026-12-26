@@ -1,5 +1,5 @@
 {
-  "generatedAt": "2026-10-21T17:54:39.419Z",
+  "generatedAt": "2026-12-26T20:56:37.784Z",
   "method": "Percentile bootstrap over held-out TEST positions (resampled with replacement, all candidate rows of a position kept together), B=5000, seed 20261001. Neural and classical scored on the same resample (paired differences).",
   "heldOut": {
     "positions": 26,
@@ -81,7 +81,7 @@
     }
   },
   "top10Recall": {
-    "definition": "Share of held-out positions where at least one candidate with label > 0.5 (pots in most of its 6 jittered rollouts) is in the first 10 of the agent's verification order (prior, direct × 0.5). Ranked among the <= 40 candidates sampled per position in the dataset, not every generated candidate.",
+    "definition": "Share of held-out positions where at least one candidate with label > 0.5 (pots in most of its 6 jittered rollouts) is in the first 10 of the ranker's order (prior, direct × 0.5). Ranked among the <= 40 candidates sampled per position in the dataset, not every generated candidate.",
     "positions": 15,
     "neural": {
       "point": 0.8667,
@@ -143,27 +143,27 @@
       "decided": 30,
       "seed": 42,
       "maxShots": 120,
-      "neuralWins": 15,
-      "classicalWins": 15,
-      "neuralWinRate": 0.5,
+      "neuralWins": 16,
+      "classicalWins": 14,
+      "neuralWinRate": 0.5333333333333333,
       "neuralWinRateWilson95": [
-        0.33153851227173764,
-        0.6684614877282624
+        0.3614201328152505,
+        0.6976787277587178
       ],
       "neural": {
-        "wins": 15,
-        "potsTotal": 132,
-        "potsTrick": 95,
-        "avgShotsToWin": "12.9"
+        "wins": 16,
+        "potsTotal": 154,
+        "potsTrick": 118,
+        "avgShotsToWin": "12.3"
       },
       "classical": {
-        "wins": 15,
-        "potsTotal": 132,
-        "potsTrick": 96,
-        "avgShotsToWin": "13.3"
+        "wins": 14,
+        "potsTotal": 137,
+        "potsTrick": 109,
+        "avgShotsToWin": "12.8"
       },
-      "wallSeconds": 149,
-      "ranAt": "2026-10-21T17:54:09.161Z"
+      "wallSeconds": 175,
+      "ranAt": "2026-12-26T20:56:07.155Z"
     },
     {
       "games": 300,
