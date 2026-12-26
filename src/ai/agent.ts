@@ -14,6 +14,7 @@ import { HEAD_SPOT } from "../physics/table";
 import { CUE_ID } from "../game/rack";
 import {
   generateCandidates,
+  pathClear,
   safetyAction,
   safetyCandidates,
   type Candidate,
@@ -23,11 +24,13 @@ import { featuresOf } from "./features";
 import { type Ranker } from "./ranker";
 import { classifyShot, isTrickShot, type MeasuredShot } from "./classify";
 import { rolloutSuccess, shotSucceeded } from "./rollout";
+import { refineAim } from "./aim";
 
 // The AI turn. One straight pipeline, one published result:
 //
 //   state -> generate candidates -> rank (neural or classical prior)
-//         -> physics-verify the top K -> select a legal shot (selectShot:
+//         -> drop blocked shots, keep a mix of the best of each kind
+//         -> correct their aim by simulation (aim.ts) and physics-verify them -> select a legal shot (selectShot:
 //            robustness-gated, trick shots preferred only above the bar)
 //         -> or, if nothing pots, a simulated legal safety (chooseSafety)
 //         -> publish ONE Decision containing THE ShotReport that will be
@@ -96,8 +99,18 @@ export interface AiHooks {
 // verified; after verification, selectShot prefers a measured trick shot only
 // among shots that clear the ROBUST_FRACTION bar.
 export const DIRECT_ORDER_DISCOUNT = 0.5;
-// How many top-ranked candidates get a full physics verification.
-export const VERIFY_TOP_K = 10;
+// How many candidates of each kind are guaranteed a full physics
+// verification. The ranker scores banks highest almost everywhere, so a plain
+// top-K was nearly all banks and kicks and combos were never even tried.
+export const VERIFY_QUOTA: Record<CandidateKind, number> = {
+  bank: 4,
+  kick: 3,
+  combo: 3,
+  direct: 3,
+};
+// Total candidates verified per turn. Slots a kind can't fill (no kicks on
+// the table, say) go to the next best candidates of any kind.
+export const VERIFY_TOP_K = 13;
 // Jittered re-executions of a verified candidate (robustness measurement).
 export const ROBUSTNESS_N = 3;
 // The robustness bar: a shot "clears" it when at least this fraction of its
@@ -190,12 +203,20 @@ export const aiTakeTurn = async (
   });
   evaluated.sort((a, b) => b.orderScore - a.orderScore);
 
-  // --- verify the top K through the real physics ---------------------------
+  // --- verify a mix of the best candidates through the real physics --------
+  // Blocked shots are dropped first, so verification isn't spent on them.
   hooks.onPhase?.("verifying");
-  const top = evaluated.slice(0, VERIFY_TOP_K);
+  // If everything is blocked, verify the blocked shots anyway: a kiss can
+  // still pot one, and verification will say.
+  const clear = evaluated.filter((e) => pathClear(state, e.cand));
+  const top = verificationPool(clear.length > 0 ? clear : evaluated);
   for (let i = 0; i < top.length; i++) {
     if (cancelled()) return null;
     const ec = top[i];
+    // Correct the geometric aim for throw and cushion rebound (aim.ts), so
+    // verification, the jitter test and the shot played all use the aim
+    // that actually works in the engine.
+    ec.cand = { ...ec.cand, action: refineAim(state, table, ec.cand) };
     ec.report = takeShot(state, table, ec.cand.action, { recordFrames: true });
     ec.measured = classifyShot(ec.report.sim, ec.cand.targetBall);
     ec.success = shotSucceeded(ec.report, ec.cand.targetBall);
@@ -274,6 +295,28 @@ export const aiTakeTurn = async (
   };
 };
 
+// --- verification pool ---------------------------------------------------------
+
+// From candidates already sorted best-first: the best VERIFY_QUOTA of each
+// kind, then the next best of any kind up to VERIFY_TOP_K, in ranking order.
+export const verificationPool = (
+  ranked: EvaluatedCandidate[],
+): EvaluatedCandidate[] => {
+  const taken = new Set<EvaluatedCandidate>();
+  const perKind: Record<CandidateKind, number> = { direct: 0, bank: 0, kick: 0, combo: 0 };
+  for (const e of ranked) {
+    if (perKind[e.cand.kind] < VERIFY_QUOTA[e.cand.kind]) {
+      perKind[e.cand.kind]++;
+      taken.add(e);
+    }
+  }
+  for (const e of ranked) {
+    if (taken.size >= VERIFY_TOP_K) break;
+    taken.add(e);
+  }
+  return ranked.filter((e) => taken.has(e));
+};
+
 // --- shot selection ------------------------------------------------------------
 
 const robustFraction = (ec: EvaluatedCandidate): number =>
@@ -299,13 +342,22 @@ const byRobustnessThenPrior = (
   return b.prior - a.prior;
 };
 
+// How showy a measured shot is: combos and kicks first, then banks off two or
+// more rails, then a one-rail bank. Plain pots score 0. Only used among shots
+// that already clear the robustness bar.
+export const flair = (ec: EvaluatedCandidate): number => {
+  const m = ec.measured;
+  if (!m || !isTrickShot(m)) return 0;
+  if (m.kind === "combo" || m.kind === "kick") return 3;
+  return m.objectRails >= 2 ? 2 : 1;
+};
+
 const byTrickThenRobustness = (
   a: EvaluatedCandidate,
   b: EvaluatedCandidate,
 ): number => {
-  const ta = isTrick(a) ? 1 : 0;
-  const tb = isTrick(b) ? 1 : 0;
-  if (ta !== tb) return tb - ta;
+  const d = flair(b) - flair(a);
+  if (d !== 0) return d;
   return byRobustnessThenPrior(a, b);
 };
 
@@ -319,8 +371,9 @@ export interface ShotPick {
 // The selection rule, over physics-verified candidates:
 //   1. Only candidates that pot legally in the verification simulation count.
 //   2. Of those, the ones that also pot in >= ROBUST_FRACTION of their jittered
-//      re-executions "clear the bar". Among them a measured trick shot is
-//      preferred, then higher robustness, then higher ranker prior.
+//      re-executions "clear the bar". Among them the showiest measured shot
+//      is preferred (flair: combo/kick, then multi-rail bank, then bank,
+//      then a plain pot), then higher robustness, then higher ranker prior.
 //   3. If none clears the bar, take the most robust successful shot (then
 //      prior) — no trick preference for fragile shots.
 //   4. No successful candidate at all -> null (the caller plays safe).
@@ -338,7 +391,9 @@ export const selectShot = (verified: EvaluatedCandidate[]): ShotPick | null => {
     const trickDecided = plain !== chosen && isTrick(chosen);
     let reason = shotSummary(chosen);
     if (trickDecided) {
-      reason += `, preferred as a trick shot over a ${jitterOf(plain)} ${plain.measured!.label}.`;
+      reason += isTrick(plain)
+        ? `, preferred as the showier shot over a ${jitterOf(plain)} ${plain.measured!.label}.`
+        : `, preferred as a trick shot over a ${jitterOf(plain)} ${plain.measured!.label}.`;
     } else {
       // A trick shot that lost only because it was fragile (the old
       // trick-first rule would have taken it) is worth saying out loud.

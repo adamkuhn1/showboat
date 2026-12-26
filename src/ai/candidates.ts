@@ -246,6 +246,35 @@ export const generateCandidates = (g: GameState, table: Table): Candidate[] => {
   return out;
 };
 
+// Is every planned leg free of other balls? A ball whose centre comes within a
+// ball diameter of a leg would be struck on the way. The cue ball, the target
+// and a combo's first ball are part of the shot, so they don't count. This is
+// a geometric screen, not a verdict: verification still simulates the shot.
+export const pathClear = (g: GameState, cand: Candidate): boolean => {
+  const own = new Set<number>([CUE_ID, cand.targetBall]);
+  if (cand.comboBall !== undefined) own.add(cand.comboBall);
+  const others = g.balls.filter((b) => !b.pocketed && !own.has(b.id));
+  const legs = [cand.cuePath, cand.objectPath];
+  for (const path of legs) {
+    for (let i = 1; i < path.length; i++) {
+      const a = path[i - 1];
+      const b = path[i];
+      for (const o of others) {
+        if (distToSegment(o.pos, a, b) < BALL_DIAMETER - 1e-6) return false;
+      }
+    }
+  }
+  return true;
+};
+
+const distToSegment = (p: Vec2, a: Vec2, b: Vec2): number => {
+  const ab = sub(b, a);
+  const len2 = dot(ab, ab);
+  if (len2 < 1e-12) return mag(sub(p, a));
+  const t = Math.max(0, Math.min(1, dot(sub(p, a), ab) / len2));
+  return mag(sub(p, add(a, scale(ab, t))));
+};
+
 // A soft "safety" action used when no candidate survives verification: roll
 // gently into the nearest legal ball, aiming slightly through it so both balls
 // are likely to reach a rail (avoiding the no-rail foul).

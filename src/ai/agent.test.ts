@@ -108,6 +108,29 @@ describe("shot selection (robustness gates the trick-shot preference)", () => {
     expect(pick.reason).not.toContain("preferred as a trick shot");
   });
 
+  it("among robust trick shots, prefers a combo over a more robust one-rail bank", () => {
+    const bank = verified(measured("bank", "bank", 1), 3, 0.9);
+    const combo = verified(measured("combo", "combo"), 2, 0.2);
+    const pick = selectShot([bank, combo])!;
+    expect(pick.chosen).toBe(combo);
+    expect(pick.reason).toContain("preferred as the showier shot over a 3/3 bank");
+  });
+
+  it("among robust trick shots, prefers a kick or a multi-rail bank over a one-rail bank", () => {
+    const bank = verified(measured("bank", "bank", 1), 3, 0.9);
+    const kick = verified(measured("kick", "kick"), 2, 0.2);
+    expect(selectShot([bank, kick])!.chosen).toBe(kick);
+    const bank1 = verified(measured("bank", "bank", 1), 3, 0.9);
+    const bank2 = verified(twoRailBank(), 2, 0.2);
+    expect(selectShot([bank1, bank2])!.chosen).toBe(bank2);
+  });
+
+  it("never prefers a showier shot that fails the robustness bar", () => {
+    const bank = verified(measured("bank", "bank", 1), 3, 0.5);
+    const combo = verified(measured("combo", "combo"), 1, 0.9); // 1/3: fragile
+    expect(selectShot([bank, combo])!.chosen).toBe(bank);
+  });
+
   it("falls back to the most robust successful shot when nothing clears the bar", () => {
     const fragileBank = verified(twoRailBank(), 0, 0.9);
     const shakyPot = verified(direct(), 1, 0.2);

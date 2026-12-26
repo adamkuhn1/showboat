@@ -2,7 +2,12 @@ import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { classicalScore, neuralScore, validateModel } from "../src/ai/ranker";
-import { DIRECT_ORDER_DISCOUNT, VERIFY_TOP_K } from "../src/ai/agent";
+import { DIRECT_ORDER_DISCOUNT } from "../src/ai/agent";
+
+// Top-K recall is a ranker metric, so K is fixed here rather than tied to how
+// many candidates the agent verifies (agent.ts VERIFY_TOP_K, which also
+// includes per-kind quota slots).
+const RANK_TOP_K = 10;
 import { makeRng } from "../src/ai/rollout";
 import { splitOf } from "./split";
 
@@ -145,9 +150,11 @@ const spearmanOf = (g: PosGroup, scores: number[]): number | null => {
 const spN = groups.map((g) => spearmanOf(g, g.neural));
 const spC = groups.map((g) => spearmanOf(g, g.classical));
 
-// Top-10 recall: does at least one "truly potting" candidate land in the
-// first VERIFY_TOP_K the agent would verify? The order is the agent's real
-// verification order (ranker prior, direct shots × DIRECT_ORDER_DISCOUNT).
+// Top-K recall: does at least one "truly potting" candidate land in the
+// ranker's first RANK_TOP_K (ranker prior, direct shots ×
+// DIRECT_ORDER_DISCOUNT)? This measures the ranker's ordering alone; the
+// agent itself also screens blocked paths and fills per-kind quotas
+// (verificationPool), which this doesn't model.
 // "Truly potting" = label > 0.5 (pots in most of its 6 jittered rollouts,
 // the same positive class as AUC); label > 0 (pots at least once) is
 // reported too. Denominator: positions that have at least one such
@@ -159,14 +166,14 @@ const hitAtK = (g: PosGroup, scores: number[], thr: number): boolean | null => {
   const order = scores
     .map((s, i) => ({ s: g.direct[i] ? s * DIRECT_ORDER_DISCOUNT : s, i }))
     .sort((a, b) => b.s - a.s)
-    .slice(0, VERIFY_TOP_K);
+    .slice(0, RANK_TOP_K);
   return order.some((o) => g.labels[o.i] > thr);
 };
 const randomHitAtK = (g: PosGroup, thr: number): number | null => {
   const n = g.labels.length;
   const k = g.labels.filter((l) => l > thr).length;
   if (k === 0) return null;
-  const draws = Math.min(VERIFY_TOP_K, n);
+  const draws = Math.min(RANK_TOP_K, n);
   // P(no positive in `draws` draws without replacement)
   let pNone = 1;
   for (let i = 0; i < draws; i++) pNone *= (n - k - i) / (n - i);
@@ -335,8 +342,8 @@ const out = {
   top10Recall: {
     definition:
       `Share of held-out positions where at least one candidate with label > 0.5 ` +
-      `(pots in most of its 6 jittered rollouts) is in the first ${VERIFY_TOP_K} of the agent's ` +
-      `verification order (prior, direct × ${DIRECT_ORDER_DISCOUNT}). Ranked among the ` +
+      `(pots in most of its 6 jittered rollouts) is in the first ${RANK_TOP_K} of the ranker's order ` +
+      `(prior, direct × ${DIRECT_ORDER_DISCOUNT}). Ranked among the ` +
       `<= 40 candidates sampled per position in the dataset, not every generated candidate.`,
     positions: top10Positions,
     neural: interval("neural.top10Recall"),
