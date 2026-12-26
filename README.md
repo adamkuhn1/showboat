@@ -148,8 +148,10 @@ positions is a small sample.
 **Self-play** (neural-ranked vs classical-ranked agent, everything else
 identical, seed 42):
 
-- 30 games, after the physics fixes and the switch to bar rules: neural won
-  15/30 (50%, Wilson 95% 33–67%). Before them it won 19/30 (63%, 46–78%).
+- 30 games, after the physics fixes, the switch to bar rules, and the aim
+  correction and shot-variety changes: neural won 16/30 (53%, Wilson 95%
+  36–70%). Right after the physics fixes it was 15/30, and before them
+  19/30 (63%, 46–78%).
   The intervals overlap a lot, so 30 games can't separate a real drop from
   noise, but the neural edge isn't visible any more. That's the expected
   cost of a ranker trained on the old engine, and the next thing to fix is
