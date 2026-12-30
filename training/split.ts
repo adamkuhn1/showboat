@@ -6,8 +6,9 @@
 // the same position share geometry, so a row-level split would leak. Test
 // positions are held out completely: train.ts never reads them, not even for
 // early stopping. Validation positions are for early stopping / any model
-// judgment calls. Test positions are read exactly once, by evaluate.ts, for
-// the final gate.
+// judgment calls. Test positions are read only by evaluate.ts, for the gate,
+// and by bootstrap.ts, for the intervals. The README lists each time the gate
+// has been scored.
 export type Split = "train" | "val" | "test";
 
 export const splitOf = (pos: number): Split => {

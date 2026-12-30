@@ -47,10 +47,13 @@ game state
   → play + overlay         recorded frames drive playback and the panel
 ```
 
-- `src/physics/`: event-based simulation. Instead of stepping time in fixed
-  ticks, it works out when the next collision, rail hit or slide-to-roll
+- `src/physics/`: event-based simulation. Instead of stepping the balls in
+  fixed ticks, it finds when the next collision, rail hit or slide-to-roll
   change happens and jumps straight there. Trajectories are closed-form,
-  following Han (2005) and pooltool.
+  following Han (2005) and pooltool. Contact times are found numerically: it
+  samples each pair's gap 64 times across a window of up to 50 ms, then
+  bisects the first crossing. A graze that starts and ends between two
+  samples would be missed.
 - `src/game/`: the rules, as a pure function of a shot's result (fouls,
   ball in hand, win/loss).
 - `src/ai/`: candidate generation, the ranker, and shot classification. A
@@ -78,8 +81,8 @@ game state
   pocket until someone puts it down behind the line, and the AI's placement
   is animated: the ball rolls out from the head rail to its spot.
 - **The trick-shot habit has limits.** `DIRECT_ORDER_DISCOUNT` in
-  `src/ai/agent.ts` halves the ranking score of straight shots, which
-  and `VERIFY_QUOTA` guarantees banks, kicks and combos each get simulated.
+  `src/ai/agent.ts` halves the ranking score of straight shots, and
+  `VERIFY_QUOTA` guarantees banks, kicks and combos each get simulated.
   Then `selectShot` prefers the showiest shot (`flair`) only among shots
   that pass the `ROBUST_FRACTION` bar (2 of 3 jittered re-runs). Below that
   it just takes the most reliable shot.
@@ -104,8 +107,11 @@ yet. The self-play results further down were re-run after the fixes.
 
 The ranker is a 13→20→12→1 MLP (545 parameters), trained on 9,390 labeled
 shot candidates sampled from 260 table positions (208 positions/7,555 rows
-train, 26/927 validation, 26/908 held out and never touched until final
-evaluation):
+train, 26/927 validation, 26/908 test). Training never reads the test
+positions, but they weren't saved for a single final check. Git history shows
+three scored runs during development, each on a newly generated dataset: August
+11 on 2 test positions, where the ranker failed the gate, then twice on August
+27, on 24 and on these 26. The numbers below are from the last run:
 
 | | Neural | Classical |
 |---|---|---|
@@ -113,10 +119,11 @@ evaluation):
 | Held-out AUC | 0.824 | 0.755 |
 | Mean per-position Spearman | 0.280 | 0.130 |
 
-Neural beats classical on all three gate metrics. It only ships as the
-default if it does, and `weights.json` records the pass/fail itself so
-the app's default can't drift from what evaluation found. Self-play results
-are under Evaluation below.
+Neural beats classical on all three gate metrics, though the AUC gap could be
+zero (see Evaluation). It only ships as the default if it passes, and
+`weights.json` records the pass/fail itself so the app's default can't drift
+from what evaluation found. In play the edge isn't visible now: in the latest
+self-play run the neural version won 16 of 30 games against the classical one.
 
 The ranker is chosen at runtime from that record: `makeRanker` in
 `src/ai/ranker.ts` reads `gatePassed` from the shipped weights.
